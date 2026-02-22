@@ -1,4 +1,34 @@
 jQuery(document).ready(function($) {
+
+    function filterProductsByCategory(categorySelect) {
+        var target = $(categorySelect).data('target');
+        var productSelect = $(target);
+        var categoryId = $(categorySelect).val();
+
+        if (!productSelect.length) return;
+
+        productSelect.find('option').each(function() {
+            var cats = ($(this).data('categories') || '').toString().split(',').filter(Boolean);
+            var show = categoryId && cats.indexOf(categoryId) !== -1;
+            $(this).prop('hidden', !show).toggle(show);
+            if (!show) {
+                $(this).prop('selected', false);
+            }
+        });
+
+        productSelect.prop('disabled', !categoryId);
+    }
+
+    function initProductCategoryFilters() {
+        $('.product-category-select').each(function() {
+            filterProductsByCategory(this);
+        });
+    }
+
+    $(document).on('change', '.product-category-select', function() {
+        filterProductsByCategory(this);
+    });
+
     // Tab functionality
     $('.tab-button').on('click', function(e) {
         e.preventDefault();
@@ -33,6 +63,7 @@ jQuery(document).ready(function($) {
                 
                 // Reset form
                 $('#add-rule-form')[0].reset();
+                initProductCategoryFilters();
                 
                 // Switch to rules list tab and reload
                 $('.tab-button[data-tab="rules-list"]').click();
@@ -65,11 +96,15 @@ jQuery(document).ready(function($) {
                 
                 // Populate edit form
                 $('#edit-rule-id').val(rule.id);
-                $('#edit_product_id').val(rule.product_id);
+                var selectedProducts = [];
                 
                 // Prefer parsing conditions JSON to populate fields
                 try {
                     var conds = rule.conditions ? JSON.parse(rule.conditions) : {};
+                    selectedProducts = Array.isArray(conds.product_ids) ? conds.product_ids.map(String) : [];
+                    if (!selectedProducts.length && rule.product_id) {
+                        selectedProducts = [String(rule.product_id)];
+                    }
                     function setIf(name) {
                         if (typeof conds[name] !== 'undefined' && conds[name] !== null) {
                             $('#edit-' + name.replace(/_/g,'-')).val(conds[name]);
@@ -80,6 +115,9 @@ jQuery(document).ready(function($) {
                      'usage_type','usage_place','age_stage'].forEach(setIf);
                 } catch (e) {
                     // Fallback to legacy fields on rule object if present
+                    if (rule.product_id) {
+                        selectedProducts = [String(rule.product_id)];
+                    }
                     $('#edit_back_curve').val(rule.back_curve);
                     $('#edit_sleep_type').val(rule.sleep_type);
                     $('#edit_persons').val(rule.persons);
@@ -92,6 +130,25 @@ jQuery(document).ready(function($) {
                 }
                 $('#edit_key_features').val(rule.key_features);
                 $('#edit_why_suitable').val(rule.why_suitable);
+
+                var categorySelect = $('#edit_product_category');
+                var productSelect = $('#edit_product_ids');
+                categorySelect.val('');
+                productSelect.val([]);
+
+                if (selectedProducts.length) {
+                    var firstOption = productSelect.find('option[value="' + selectedProducts[0] + '"]');
+                    if (firstOption.length) {
+                        var optionCats = (firstOption.data('categories') || '').toString().split(',').filter(Boolean);
+                        if (optionCats.length) {
+                            categorySelect.val(optionCats[0]);
+                            filterProductsByCategory(categorySelect[0]);
+                        }
+                    }
+                    productSelect.val(selectedProducts);
+                } else {
+                    filterProductsByCategory(categorySelect[0]);
+                }
                 
                 // Show edit tab
                 $('.tab-button[data-tab="edit-rule"]').show().click();
@@ -235,6 +292,8 @@ jQuery(document).ready(function($) {
         }
     }
     
+    initProductCategoryFilters();
+
     // Initialize first tab as active if none is active
     if ($('.tab-button.active').length === 0) {
         $('.tab-button:first').addClass('active');

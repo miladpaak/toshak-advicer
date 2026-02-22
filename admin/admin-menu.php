@@ -63,10 +63,15 @@ function mattress_advisor_rules_page() {
     $rules_table = $wpdb->prefix . 'mattress_rules';
     $rules = $wpdb->get_results("SELECT * FROM $rules_table ORDER BY id DESC");
 
-    // get products
+    // get products and categories for grouped multi-select
     $products = [];
+    $product_categories = [];
     if ( function_exists('wc_get_products') ) {
         $products = wc_get_products(['limit' => -1]);
+        $product_categories = get_terms([
+            'taxonomy'   => 'product_cat',
+            'hide_empty' => false,
+        ]);
     }
 
     ?>
@@ -235,13 +240,25 @@ function mattress_advisor_rules_page() {
                     <div class="form-section">
                         <h3><span class="dashicons dashicons-products"></span> انتخاب محصول</h3>
                         <div class="form-group">
-                            <label for="edit_product_id">محصول پیشنهادی *</label>
-                            <select name="product_id" id="edit_product_id" required>
-                                <option value="">یک محصول را انتخاب کنید</option>
+                            <label for="edit_product_category">دسته‌بندی محصول *</label>
+                            <select id="edit_product_category" class="product-category-select" data-target="#edit_product_ids" required>
+                                <option value="">ابتدا دسته‌بندی را انتخاب کنید</option>
+                                <?php if (!empty($product_categories) && !is_wp_error($product_categories)): ?>
+                                    <?php foreach($product_categories as $category): ?>
+                                        <option value="<?php echo esc_attr($category->term_id); ?>"><?php echo esc_html($category->name); ?></option>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="edit_product_ids">محصولات پیشنهادی * (چند انتخابی)</label>
+                            <select name="product_ids[]" id="edit_product_ids" class="product-select" data-empty-label="ابتدا دسته‌بندی را انتخاب کنید" multiple required disabled>
                                 <?php foreach($products as $product): ?>
-                                    <option value="<?php echo $product->get_id(); ?>"><?php echo $product->get_name(); ?></option>
+                                    <?php $product_cat_ids = wp_get_post_terms($product->get_id(), 'product_cat', ['fields' => 'ids']); ?>
+                                    <option value="<?php echo $product->get_id(); ?>" data-categories="<?php echo esc_attr(implode(',', $product_cat_ids)); ?>" style="display:none;"><?php echo esc_html($product->get_name()); ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <p class="description">بعد از انتخاب دسته‌بندی، می‌توانید چند محصول را انتخاب کنید.</p>
                         </div>
                     </div>
 
@@ -252,22 +269,22 @@ function mattress_advisor_rules_page() {
                             <div class="form-group">
                                 <label>سن (بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="age_min" min="1" max="120" placeholder="حداقل">
-                                    <input type="number" name="age_max" min="1" max="120" placeholder="حداکثر">
+                                    <input type="number" name="age_min" min="2" max="100" placeholder="حداقل">
+                                    <input type="number" name="age_max" min="2" max="100" placeholder="حداکثر">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>قد (سانتی‌متر، بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="height_min" min="100" max="250" placeholder="حداقل">
-                                    <input type="number" name="height_max" min="100" max="250" placeholder="حداکثر">
+                                    <input type="number" name="height_min" min="1" max="200" placeholder="حداقل">
+                                    <input type="number" name="height_max" min="1" max="200" placeholder="حداکثر">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>وزن (کیلوگرم، بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="weight_min" min="30" max="200" placeholder="حداقل">
-                                    <input type="number" name="weight_max" min="30" max="200" placeholder="حداکثر">
+                                    <input type="number" name="weight_min" min="5" max="110" placeholder="حداقل">
+                                    <input type="number" name="weight_max" min="5" max="110" placeholder="حداکثر">
                                 </div>
                             </div>
                         </div>
@@ -282,8 +299,8 @@ function mattress_advisor_rules_page() {
                                 <select name="back_curve" id="edit_back_curve">
                                     <option value="">انتخاب کنید</option>
                                     <option value="has_curve">دارم</option>
-                                    <option value="supports_curve">تشکِ مناسب گودی کمر</option>
-                                    <option value="not_allowed">خرید مجاز نیست</option>
+                                    <option value="no_curve">ندارم</option>
+                                    
                                 </select>
                             </div>
                             <div class="form-group">
@@ -408,13 +425,25 @@ function mattress_advisor_rules_page() {
                     <div class="form-section">
                         <h3><span class="dashicons dashicons-products"></span> انتخاب محصول</h3>
                         <div class="form-group">
-                            <label for="product_id">محصول پیشنهادی *</label>
-                            <select name="product_id" id="product_id" required>
-                                <option value="">یک محصول را انتخاب کنید</option>
+                            <label for="product_category">دسته‌بندی محصول *</label>
+                            <select id="product_category" class="product-category-select" data-target="#product_ids" required>
+                                <option value="">ابتدا دسته‌بندی را انتخاب کنید</option>
+                                <?php if (!empty($product_categories) && !is_wp_error($product_categories)): ?>
+                                    <?php foreach($product_categories as $category): ?>
+                                        <option value="<?php echo esc_attr($category->term_id); ?>"><?php echo esc_html($category->name); ?></option>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="product_ids">محصولات پیشنهادی * (چند انتخابی)</label>
+                            <select name="product_ids[]" id="product_ids" class="product-select" data-empty-label="ابتدا دسته‌بندی را انتخاب کنید" multiple required disabled>
                                 <?php foreach($products as $product): ?>
-                                    <option value="<?php echo $product->get_id(); ?>"><?php echo $product->get_name(); ?></option>
+                                    <?php $product_cat_ids = wp_get_post_terms($product->get_id(), 'product_cat', ['fields' => 'ids']); ?>
+                                    <option value="<?php echo $product->get_id(); ?>" data-categories="<?php echo esc_attr(implode(',', $product_cat_ids)); ?>" style="display:none;"><?php echo esc_html($product->get_name()); ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <p class="description">بعد از انتخاب دسته‌بندی، می‌توانید چند محصول را انتخاب کنید.</p>
                         </div>
                     </div>
 
@@ -425,22 +454,22 @@ function mattress_advisor_rules_page() {
                             <div class="form-group">
                                 <label>سن (بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="age_min" min="1" max="120" placeholder="حداقل">
-                                    <input type="number" name="age_max" min="1" max="120" placeholder="حداکثر">
+                                    <input type="number" name="age_min" min="2" max="100" placeholder="حداقل">
+                                    <input type="number" name="age_max" min="2" max="100" placeholder="حداکثر">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>قد (سانتی‌متر، بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="height_min" min="100" max="250" placeholder="حداقل">
-                                    <input type="number" name="height_max" min="100" max="250" placeholder="حداکثر">
+                                    <input type="number" name="height_min" min="1" max="200" placeholder="حداقل">
+                                    <input type="number" name="height_max" min="1" max="200" placeholder="حداکثر">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>وزن (کیلوگرم، بازه)</label>
                                 <div class="range-row">
-                                    <input type="number" name="weight_min" min="30" max="200" placeholder="حداقل">
-                                    <input type="number" name="weight_max" min="30" max="200" placeholder="حداکثر">
+                                    <input type="number" name="weight_min" min="5" max="110" placeholder="حداقل">
+                                    <input type="number" name="weight_max" min="5" max="110" placeholder="حداکثر">
                                 </div>
                             </div>
                         </div>
@@ -477,9 +506,9 @@ function mattress_advisor_rules_page() {
                                 <label for="back_curve">گودی کمر</label>
                                 <select name="back_curve" id="back_curve">
                                     <option value="">انتخاب کنید</option>
-                                    <option value="has_curve">مناسب افرادی که گودی کمر دارند</option>
-                                    <option value="supports_curve">تشکِ مناسب گودی کمر</option>
-                                    <option value="not_allowed">در صورت داشتن گودی کمر خرید مجاز نیست</option>
+                                    <option value="has_curve">دارم</option>
+                                    <option value="no_curve">ندارم</option>
+                                    
                                 </select>
                             </div>
                             <div class="form-group">
