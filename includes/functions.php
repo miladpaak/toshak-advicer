@@ -99,10 +99,24 @@ function mattress_advisor_update_rule() {
     $table = $wpdb->prefix . 'mattress_rules';
     
     $rule_id = isset($_POST['rule_id']) ? intval($_POST['rule_id']) : 0;
-    $product_id = isset($_POST['product_id']) ? intval($_POST['product_id']) : 0;
-    
-    if (!$rule_id || !$product_id) {
-        wp_send_json_error(['message' => 'شناسه قانون و محصول الزامی است.']);
+    $product_ids = isset($_POST['product_ids']) ? (array) $_POST['product_ids'] : [];
+    $product_ids = array_values(array_unique(array_filter(array_map('intval', $product_ids))));
+
+    if (empty($product_ids) && isset($_POST['product_id'])) {
+        $legacy_product_id = intval($_POST['product_id']);
+        if ($legacy_product_id > 0) {
+            $product_ids = [$legacy_product_id];
+        }
+    }
+
+    if (!$rule_id || empty($product_ids)) {
+        wp_send_json_error(['message' => 'شناسه قانون و حداقل یک محصول الزامی است.']);
+    }
+
+    foreach ($product_ids as $pid) {
+        if (!function_exists('wc_get_product') || !wc_get_product($pid)) {
+            wp_send_json_error(['message' => 'یکی از محصولات انتخاب شده معتبر نیست.']);
+        }
     }
 
     // Define the fields that make up a rule's conditions
@@ -118,10 +132,11 @@ function mattress_advisor_update_rule() {
             $conditions[sanitize_key($key)] = sanitize_text_field($_POST[$key]);
         }
     }
+    $conditions['product_ids'] = $product_ids;
 
     // Prepare the final data for database insertion, ensuring all parts are sanitized.
     $data = [
-        'product_id'   => $product_id,
+        'product_id'   => intval($product_ids[0]),
         'conditions'   => wp_json_encode($conditions),
         'key_features' => isset($_POST['key_features']) ? sanitize_textarea_field($_POST['key_features']) : '',
         'why_suitable' => isset($_POST['why_suitable']) ? sanitize_textarea_field($_POST['why_suitable']) : ''
@@ -134,6 +149,21 @@ function mattress_advisor_update_rule() {
     } else {
         wp_send_json_error(['message' => 'خطا در به‌روزرسانی قانون: ' . $wpdb->last_error]);
     }
+}
+
+function mattress_advisor_get_rule_product_id($rule) {
+    $product_ids = [];
+    $conditions = !empty($rule->conditions) ? json_decode($rule->conditions, true) : [];
+    if (!empty($conditions['product_ids']) && is_array($conditions['product_ids'])) {
+        $product_ids = array_values(array_filter(array_map('intval', $conditions['product_ids'])));
+    }
+
+    if (!empty($rule->product_id)) {
+        array_unshift($product_ids, intval($rule->product_id));
+    }
+
+    $product_ids = array_values(array_unique(array_filter($product_ids)));
+    return !empty($product_ids) ? intval($product_ids[0]) : 0;
 }
 
 // ---------------------- AJAX: process form and return HTML result ----------------------
@@ -196,7 +226,7 @@ function mattress_advisor_process_form() {
             if (!function_exists('wc_get_product')) {
                 wp_send_json_error('ووکامرس فعال نیست.');
             }
-            $product = wc_get_product($rule->product_id);
+            $product = wc_get_product(mattress_advisor_get_rule_product_id($rule));
             if ($product) {
                 require_once MATTRESS_ADVISOR_PATH . 'frontend/result-template.php';
                 $related_ids = wc_get_related_products($product->get_id(), 3);
@@ -254,7 +284,7 @@ function mattress_advisor_process_form() {
         if (!function_exists('wc_get_product')) {
             wp_send_json_error('ووکامرس فعال نیست.');
         }
-        $product = wc_get_product($best_rule->product_id);
+        $product = wc_get_product(mattress_advisor_get_rule_product_id($best_rule));
         if ($product) {
             require_once MATTRESS_ADVISOR_PATH . 'frontend/result-template.php';
             $related_ids = wc_get_related_products($product->get_id(), 3);
@@ -428,7 +458,7 @@ function mattress_advisor_export_submissions() {
 
     // Helper for Persian mapping
     $value_maps = [
-        'back_curve' => ['has_curve' => 'دارم (مناسب گودی کمر)', 'supports_curve' => 'تشک مناسب گودی کمر', 'not_allowed' => 'خرید مجاز نیست', 'کم' => 'کم', 'متوسط' => 'متوسط', 'زیاد' => 'زیاد'],
+        'back_curve' => ['has_curve' => 'دارم', 'no_curve' => 'ندارم', 'کم' => 'ندارم', 'متوسط' => 'ندارم', 'زیاد' => 'دارم'],
         'sleep_type' => ['light' => 'سبک', 'heavy' => 'سنگین'],
         'persons' => ['1' => 'یک نفره', '2' => 'دو نفره'],
         'quality' => ['excellent' => 'عالی (درجه یک)', 'good' => 'مطلوب (درجه دو)'],
@@ -631,7 +661,7 @@ function mattress_advisor_normalize_value( $key, $value ) {
             return isset($map[$val]) ? $map[$val] : $val;
         case 'back_curve':
             // Map legacy Persian descriptors to canonical choices
-            $map = [ 'کم' => 'supports_curve', 'متوسط' => 'supports_curve', 'زیاد' => 'has_curve', 'has_curve' => 'has_curve', 'supports_curve' => 'supports_curve', 'not_allowed' => 'not_allowed' ];
+            $map = [ 'کم' => 'no_curve', 'متوسط' => 'no_curve', 'زیاد' => 'has_curve', 'has_curve' => 'has_curve', 'no_curve' => 'no_curve', 'supports_curve' => 'has_curve', 'not_allowed' => 'has_curve' ];
             return isset($map[$val]) ? $map[$val] : $val;
         default:
             return $val_lc;
@@ -693,16 +723,30 @@ function mattress_advisor_add_rule() {
     $table = $wpdb->prefix . 'mattress_rules';
     
     // Get form data directly from $_POST since it's serialized
-    $product_id = intval($_POST['product_id']);
-    if ( !$product_id || !wc_get_product($product_id) ) {
+    $product_ids = isset($_POST['product_ids']) ? (array) $_POST['product_ids'] : [];
+    $product_ids = array_values(array_unique(array_filter(array_map('intval', $product_ids))));
+    if (empty($product_ids) && isset($_POST['product_id'])) {
+        $legacy_product_id = intval($_POST['product_id']);
+        if ($legacy_product_id > 0) {
+            $product_ids = [$legacy_product_id];
+        }
+    }
+
+    if ( empty($product_ids) ) {
         wp_send_json_error(['message' => 'محصول انتخاب شده معتبر نیست.']);
+    }
+
+    foreach ($product_ids as $pid) {
+        if (!function_exists('wc_get_product') || !wc_get_product($pid)) {
+            wp_send_json_error(['message' => 'یکی از محصولات انتخاب شده معتبر نیست.']);
+        }
     }
 
     $conditions = [];
     
     // Process all form fields except product_id, action, nonce, key_features, and why_suitable
     foreach ($_POST as $key => $value) {
-        if ( !in_array($key, ['product_id', 'action', 'nonce', 'key_features', 'why_suitable']) && !empty($value) ) {
+        if ( !in_array($key, ['product_id', 'product_ids', 'action', 'nonce', 'key_features', 'why_suitable']) && !empty($value) ) {
             $conditions[sanitize_key($key)] = sanitize_text_field($value);
         }
     }
@@ -723,6 +767,7 @@ function mattress_advisor_add_rule() {
             $filtered[$k] = $v;
         }
     }
+    $filtered['product_ids'] = $product_ids;
 
     // Get key features and why suitable
     $key_features = isset($_POST['key_features']) ? sanitize_textarea_field($_POST['key_features']) : '';
@@ -730,7 +775,7 @@ function mattress_advisor_add_rule() {
 
     $result = $wpdb->insert($table, [
         'conditions' => wp_json_encode($filtered),
-        'product_id' => $product_id,
+        'product_id' => intval($product_ids[0]),
         'key_features' => $key_features,
         'why_suitable' => $why_suitable
     ]);
