@@ -848,33 +848,56 @@ function mattress_advisor_history_page() {
                 }
             }
 
-            // Build compact details tags for new fields
+            // Build compact details tags for all completed form fields
             $details = [];
-            $map_elasticity = ['none' => 'ندارد', 'low' => 'کم', 'very_low' => 'خیلی کم', 'has' => 'دارد'];
-            $map_back_pain = ['no' => 'ندارم', 'low' => 'کم', 'has' => 'دارم', 'severe' => 'خیلی زیاد'];
-            $map_usage_type = ['temporary' => 'موقت', 'permanent' => 'دائم'];
-            $map_usage_place = ['home' => 'خانه', 'villa' => 'ویلا', 'home_villa' => 'خانه - ویلا'];
-            $map_age_stage = ['teen' => 'نوجوان', 'young' => 'جوان', 'middle_age' => 'میانسال', 'adult' => 'بزرگسال'];
-            
-            if (isset($form_data['age_stage']) && $form_data['age_stage'] !== '') {
-                $val = isset($map_age_stage[$form_data['age_stage']]) ? $map_age_stage[$form_data['age_stage']] : $form_data['age_stage'];
-                $details[] = 'مقطع سنی: ' . esc_html($val);
-            }
-            if (isset($form_data['elasticity']) && $form_data['elasticity'] !== '') {
-                $val = isset($map_elasticity[$form_data['elasticity']]) ? $map_elasticity[$form_data['elasticity']] : $form_data['elasticity'];
-                $details[] = 'ارتجاعی: ' . esc_html($val);
-            }
-            if (isset($form_data['back_pain']) && $form_data['back_pain'] !== '') {
-                $val = isset($map_back_pain[$form_data['back_pain']]) ? $map_back_pain[$form_data['back_pain']] : $form_data['back_pain'];
-                $details[] = 'کمر: ' . esc_html($val);
-            }
-            if (isset($form_data['usage_type']) && $form_data['usage_type'] !== '') {
-                $val = isset($map_usage_type[$form_data['usage_type']]) ? $map_usage_type[$form_data['usage_type']] : $form_data['usage_type'];
-                $details[] = 'استفاده: ' . esc_html($val);
-            }
-            if (isset($form_data['usage_place']) && $form_data['usage_place'] !== '') {
-                $val = isset($map_usage_place[$form_data['usage_place']]) ? $map_usage_place[$form_data['usage_place']] : $form_data['usage_place'];
-                $details[] = 'کاربرد: ' . esc_html($val);
+            $field_labels = [
+                'full_name'   => 'نام و نام خانوادگی',
+                'mobile'      => 'موبایل',
+                'province'    => 'استان',
+                'age'         => 'سن',
+                'height'      => 'قد',
+                'weight'      => 'وزن',
+                'back_curve'  => 'گودی کمر',
+                'sleep_type'  => 'نوع خواب',
+                'persons'     => 'تعداد نفرات',
+                'quality'     => 'کیفیت',
+                'elasticity'  => 'حالت ارتجاعی',
+                'back_pain'   => 'مشکل کمر',
+                'usage_type'  => 'نوع استفاده',
+                'usage_place' => 'نوع کاربرد',
+                'age_stage'   => 'مقطع سنی',
+            ];
+            $value_maps = [
+                'elasticity' => ['none' => 'ندارد', 'low' => 'کم', 'very_low' => 'خیلی کم', 'has' => 'دارد'],
+                'back_pain' => ['no' => 'ندارم', 'low' => 'کم', 'has' => 'دارم', 'severe' => 'خیلی زیاد'],
+                'usage_type' => ['temporary' => 'موقت', 'permanent' => 'دائم'],
+                'usage_place' => ['home' => 'خانه', 'villa' => 'ویلا', 'home_villa' => 'خانه - ویلا'],
+                'age_stage' => ['teen' => 'نوجوان', 'young' => 'جوان', 'middle_age' => 'میانسال', 'adult' => 'بزرگسال'],
+                'quality' => ['normal' => 'معمولی', 'high' => 'بالا', 'luxury' => 'لوکس'],
+                'sleep_type' => ['light' => 'سبک', 'normal' => 'عادی', 'heavy' => 'سنگین'],
+                'persons' => ['one' => 'یک نفره', 'two' => 'دو نفره'],
+                'back_curve' => ['normal' => 'ندارد', 'mild' => 'کم', 'severe' => 'زیاد'],
+            ];
+
+            foreach ($form_data as $field_key => $raw_value) {
+                if (is_array($raw_value)) {
+                    continue;
+                }
+                $raw_value = trim((string) $raw_value);
+                if ($raw_value === '') {
+                    continue;
+                }
+
+                $label = isset($field_labels[$field_key]) ? $field_labels[$field_key] : $field_key;
+                $value = $raw_value;
+
+                if ($field_key === 'province') {
+                    $value = mattress_advisor_get_province_name($raw_value);
+                } elseif (isset($value_maps[$field_key]) && isset($value_maps[$field_key][$raw_value])) {
+                    $value = $value_maps[$field_key][$raw_value];
+                }
+
+                $details[] = esc_html($label) . ': ' . esc_html($value);
             }
             $details_html = '';
             if (!empty($details)) {

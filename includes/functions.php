@@ -301,6 +301,69 @@ function mattress_advisor_process_form() {
     wp_send_json_error('هیچ محصولی با شرایط شما یافت نشد.');
 }
 
+function mattress_advisor_format_price_for_sms($product) {
+    if (!$product || !is_object($product)) {
+        return '-';
+    }
+
+    $price = $product->get_price();
+    if ($price === '' || $price === null) {
+        return '-';
+    }
+
+    return number_format((float) $price) . ' تومان';
+}
+
+function mattress_advisor_send_completion_sms_to_admin($form_data, $product_id) {
+    if (!function_exists('wp_remote_post')) {
+        return;
+    }
+
+    $username = '9127783670';
+    $password = 'Royal@1400';
+    $sender = 'blacklist';
+    $admin_mobile = '09119700762';
+
+    $full_name = isset($form_data['full_name']) ? sanitize_text_field($form_data['full_name']) : '-';
+    $mobile = isset($form_data['mobile']) ? sanitize_text_field($form_data['mobile']) : '-';
+    $province = isset($form_data['province']) ? mattress_advisor_get_province_name($form_data['province']) : '-';
+
+    $product_name = '-';
+    $product_price = '-';
+    if ($product_id && function_exists('wc_get_product')) {
+        $product = wc_get_product($product_id);
+        if ($product) {
+            $product_name = $product->get_name();
+            $product_price = mattress_advisor_format_price_for_sms($product);
+        }
+    }
+
+    $message = "مشاوره جدید تکمیل شد\n" .
+               "نام و نام خانوادگی: {$full_name}\n" .
+               "موبایل: {$mobile}\n" .
+               "استان: {$province}\n" .
+               "محصول پیشنهادی: {$product_name}\n" .
+               "قیمت محصول: {$product_price}";
+
+    // Based on NikSMS API docs structure for publicapi endpoint.
+    $payload = [
+        'username' => $username,
+        'password' => $password,
+        'from'     => $sender,
+        'to'       => $admin_mobile,
+        'text'     => $message,
+    ];
+
+    $response = wp_remote_post('https://niksms.com/fa/publicapi/', [
+        'timeout' => 20,
+        'body'    => $payload,
+    ]);
+
+    if (is_wp_error($response)) {
+        error_log('Mattress Advisor NikSMS Error: ' . $response->get_error_message());
+    }
+}
+
 // ---------------------- save history ----------------------
 function mattress_advisor_save_history( $form_data, $product_id = null ) {
     global $wpdb;
@@ -334,6 +397,10 @@ function mattress_advisor_save_history( $form_data, $product_id = null ) {
         'share_token' => $share_token,
         'created_at' => current_time('mysql', 1)
     ] );
+
+    if (mattress_advisor_is_form_complete($form_data)) {
+        mattress_advisor_send_completion_sms_to_admin($form_data, $product_id);
+    }
 
     return $wpdb->insert_id;
 }
