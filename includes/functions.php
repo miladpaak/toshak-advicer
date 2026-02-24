@@ -315,27 +315,26 @@ function mattress_advisor_format_price_for_sms($product) {
 }
 
 function mattress_advisor_niksms_post_request($url, $data, $referer = '') {
-    $data = http_build_query($data);
     $parsed_url = parse_url($url);
 
-    if (!isset($parsed_url['scheme']) || $parsed_url['scheme'] !== 'http') {
-        return [
-            'status' => 'err',
-            'error' => 'Only HTTP requests are supported by current NikSMS method.',
-        ];
-    }
-
-    $host = isset($parsed_url['host']) ? $parsed_url['host'] : '';
-    $path = isset($parsed_url['path']) ? $parsed_url['path'] : '/';
-
-    if (!$host) {
+    if (!isset($parsed_url['host'])) {
         return [
             'status' => 'err',
             'error' => 'Invalid NikSMS host.',
         ];
     }
 
-    $fp = fsockopen($host, 80, $errno, $errstr, 30);
+    $scheme = isset($parsed_url['scheme']) ? strtolower($parsed_url['scheme']) : 'http';
+    $host = $parsed_url['host'];
+    $path = isset($parsed_url['path']) ? $parsed_url['path'] : '/';
+    $query = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
+    $path .= $query;
+
+    $port = isset($parsed_url['port']) ? (int) $parsed_url['port'] : ($scheme === 'https' ? 443 : 80);
+    $transport_host = $scheme === 'https' ? 'ssl://' . $host : $host;
+    $encoded_data = http_build_query($data);
+
+    $fp = @fsockopen($transport_host, $port, $errno, $errstr, 30);
     if (!$fp) {
         return [
             'status' => 'err',
@@ -349,9 +348,9 @@ function mattress_advisor_niksms_post_request($url, $data, $referer = '') {
         fwrite($fp, "Referer: {$referer}\r\n");
     }
     fwrite($fp, "Content-type: application/x-www-form-urlencoded\r\n");
-    fwrite($fp, 'Content-length: ' . strlen($data) . "\r\n");
+    fwrite($fp, 'Content-length: ' . strlen($encoded_data) . "\r\n");
     fwrite($fp, "Connection: close\r\n\r\n");
-    fwrite($fp, $data);
+    fwrite($fp, $encoded_data);
 
     $result = '';
     while (!feof($fp)) {
@@ -360,31 +359,15 @@ function mattress_advisor_niksms_post_request($url, $data, $referer = '') {
     fclose($fp);
 
     $result_parts = explode("\r\n\r\n", $result, 2);
-    $header = isset($result_parts[0]) ? $result_parts[0] : '';
-    $content = isset($result_parts[1]) ? $result_parts[1] : '';
-
-    $content = str_replace("\r\n", ' ', $content);
-    $part1 = explode(',', $content);
-    $part2 = explode(' ', $part1[0]);
-    if (count($part2) === 2) {
-        $part1 = array_slice($part1, 1);
-        $part2 = array_slice($part2, 1);
-        $part1 = array_merge($part2, $part1);
-    }
-    $content = implode(',', $part1);
-    $content = str_replace('9 ', '', $content);
-    $content = str_replace(' ', '', $content);
-    $content = str_replace(',0', '', $content);
 
     return [
         'status' => 'ok',
-        'header' => $header,
-        'content' => $content,
+        'header' => isset($result_parts[0]) ? $result_parts[0] : '',
+        'content' => isset($result_parts[1]) ? trim($result_parts[1]) : '',
     ];
 }
 
 function mattress_advisor_niksms_group_sms($message, $mobiles, $username, $password, $send_number = 'blacklist', $send_on = '', $send_type = 1, $your_message_ids = '') {
-    $api = 'http://niksms.com/fa/PublicApi/GroupSms';
     $post_data = [
         'username' => $username,
         'password' => $password,
@@ -396,14 +379,27 @@ function mattress_advisor_niksms_group_sms($message, $mobiles, $username, $passw
         'sendType' => $send_type,
     ];
 
+    $api = 'https://niksms.com/fa/PublicApi/GroupSms';
+    if (function_exists('wp_remote_post')) {
+        $response = wp_remote_post($api, [
+            'timeout' => 30,
+            'body' => $post_data,
+        ]);
+
+        if (!is_wp_error($response)) {
+            return [
+                'status' => 'ok',
+                'header' => '',
+                'content' => wp_remote_retrieve_body($response),
+            ];
+        }
+    }
+
+    // Fallback to direct socket request when WP HTTP transport fails.
     return mattress_advisor_niksms_post_request($api, $post_data);
 }
 
 function mattress_advisor_send_completion_sms_to_admin($form_data, $product_id) {
-    if (!function_exists('fsockopen')) {
-        return;
-    }
-
     $username = '9127783670';
     $password = 'Royal@1400';
     $sender = 'blacklist';
