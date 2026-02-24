@@ -314,8 +314,93 @@ function mattress_advisor_format_price_for_sms($product) {
     return number_format((float) $price) . ' تومان';
 }
 
+function mattress_advisor_niksms_post_request($url, $data, $referer = '') {
+    $data = http_build_query($data);
+    $parsed_url = parse_url($url);
+
+    if (!isset($parsed_url['scheme']) || $parsed_url['scheme'] !== 'http') {
+        return [
+            'status' => 'err',
+            'error' => 'Only HTTP requests are supported by current NikSMS method.',
+        ];
+    }
+
+    $host = isset($parsed_url['host']) ? $parsed_url['host'] : '';
+    $path = isset($parsed_url['path']) ? $parsed_url['path'] : '/';
+
+    if (!$host) {
+        return [
+            'status' => 'err',
+            'error' => 'Invalid NikSMS host.',
+        ];
+    }
+
+    $fp = fsockopen($host, 80, $errno, $errstr, 30);
+    if (!$fp) {
+        return [
+            'status' => 'err',
+            'error' => "$errstr ($errno)",
+        ];
+    }
+
+    fwrite($fp, "POST {$path} HTTP/1.1\r\n");
+    fwrite($fp, "Host: {$host}\r\n");
+    if (!empty($referer)) {
+        fwrite($fp, "Referer: {$referer}\r\n");
+    }
+    fwrite($fp, "Content-type: application/x-www-form-urlencoded\r\n");
+    fwrite($fp, 'Content-length: ' . strlen($data) . "\r\n");
+    fwrite($fp, "Connection: close\r\n\r\n");
+    fwrite($fp, $data);
+
+    $result = '';
+    while (!feof($fp)) {
+        $result .= fgets($fp, 128);
+    }
+    fclose($fp);
+
+    $result_parts = explode("\r\n\r\n", $result, 2);
+    $header = isset($result_parts[0]) ? $result_parts[0] : '';
+    $content = isset($result_parts[1]) ? $result_parts[1] : '';
+
+    $content = str_replace("\r\n", ' ', $content);
+    $part1 = explode(',', $content);
+    $part2 = explode(' ', $part1[0]);
+    if (count($part2) === 2) {
+        $part1 = array_slice($part1, 1);
+        $part2 = array_slice($part2, 1);
+        $part1 = array_merge($part2, $part1);
+    }
+    $content = implode(',', $part1);
+    $content = str_replace('9 ', '', $content);
+    $content = str_replace(' ', '', $content);
+    $content = str_replace(',0', '', $content);
+
+    return [
+        'status' => 'ok',
+        'header' => $header,
+        'content' => $content,
+    ];
+}
+
+function mattress_advisor_niksms_group_sms($message, $mobiles, $username, $password, $send_number = 'blacklist', $send_on = '', $send_type = 1, $your_message_ids = '') {
+    $api = 'http://niksms.com/fa/PublicApi/GroupSms';
+    $post_data = [
+        'username' => $username,
+        'password' => $password,
+        'message' => $message,
+        'numbers' => $mobiles,
+        'senderNumber' => $send_number,
+        'sendOn' => $send_on,
+        'yourMessageIds' => $your_message_ids,
+        'sendType' => $send_type,
+    ];
+
+    return mattress_advisor_niksms_post_request($api, $post_data);
+}
+
 function mattress_advisor_send_completion_sms_to_admin($form_data, $product_id) {
-    if (!function_exists('wp_remote_post')) {
+    if (!function_exists('fsockopen')) {
         return;
     }
 
@@ -345,22 +430,11 @@ function mattress_advisor_send_completion_sms_to_admin($form_data, $product_id) 
                "محصول پیشنهادی: {$product_name}\n" .
                "قیمت محصول: {$product_price}";
 
-    // Based on NikSMS API docs structure for publicapi endpoint.
-    $payload = [
-        'username' => $username,
-        'password' => $password,
-        'from'     => $sender,
-        'to'       => $admin_mobile,
-        'text'     => $message,
-    ];
+    $response = mattress_advisor_niksms_group_sms($message, $admin_mobile, $username, $password, $sender);
 
-    $response = wp_remote_post('https://niksms.com/fa/publicapi/', [
-        'timeout' => 20,
-        'body'    => $payload,
-    ]);
-
-    if (is_wp_error($response)) {
-        error_log('Mattress Advisor NikSMS Error: ' . $response->get_error_message());
+    if (!isset($response['status']) || $response['status'] !== 'ok') {
+        $error = isset($response['error']) ? $response['error'] : 'Unknown NikSMS error.';
+        error_log('Mattress Advisor NikSMS Error: ' . $error);
     }
 }
 
